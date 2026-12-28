@@ -17,12 +17,12 @@ from openpyxl.drawing.text import (
 from openpyxl.drawing.text import Font as Face
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter as col
+from openpyxl.worksheet.datavalidation import DataValidation
 
 from hre import SCOPE
 from hre.bridge import FACTORS
+from hre.display import money
 from hre.theme import BODY, MUTED, NAVY, PANEL, WHITE
-
-from .exhibits import money
 
 MONEY = '"$"#,##0;("$"#,##0);"-"'
 NUM = '#,##0.0;(#,##0.0);"-"'
@@ -247,17 +247,51 @@ def workbook(results, c, images, out):
         ],
     )
     idx = {}
+    changed, stress = [], []
     for i, name in enumerate(names, 6):
         idx[name] = i
         put(inp, i, 1, name.title(), bold=True)
         for j in range(2, 6):
             override(i, j, 1)
+            stress.append(f"{col(j)}{i}<>1")
         for j, k in enumerate(("growth", "productivity", "ai", "attrition"), 6):
-            put(inp, i, j, c["scenarios"][name][k], PCT, ink="0000FF")
+            value = c["scenarios"][name][k]
+            override(i, j, value, PCT)
+            ref = f"{col(j)}{i}"
+            changed.extend(
+                [f"NOT(ISNUMBER({ref}))", f"ROUND({ref},10)<>ROUND({value},10)"]
+            )
+    for cells, low, high in [
+        ("B6:E", 0, None),
+        ("F6:F", -0.999999, None),
+        ("G6:G", 0, None),
+        ("H6:H", 0, 0.999999),
+        ("I6:I", 0, 1),
+    ]:
+        rule = DataValidation(
+            type="decimal",
+            operator="between" if high else "greaterThanOrEqual",
+            formula1=str(low),
+            formula2=str(high) if high else None,
+            showErrorMessage=True,
+        )
+        rule.errorTitle = "Check this assumption"
+        rule.error = f"Enter a value of at least {low}" + (
+            f" and at most {high}." if high else "."
+        )
+        inp.add_data_validation(rule)
+        rule.add(cells + str(5 + len(names)))
+    published = "Published inputs   /   Schedules and exhibits agree"
+    stale = "Refresh required   /   Save and run hre refresh before using this plan"
+    sensitivity = (
+        "Sensitivity only   /   Schedules changed, exhibits show the original plan"
+    )
+    expression = f'IFERROR(IF(OR({",".join(changed)}),"{stale}",IF(OR({",".join(stress)}),"{sensitivity}","{published}")),"{stale}")'
+    formula(inp, 11, 1, expression, published, None, span=9, fill="FFF9C4", bold=True)
     note(
         inp,
         10,
-        "Indices multiply engine output. Growth, productivity, attrition and policy values document the run. Edit policy in YAML and rerun for new hires.",
+        "B:E change live schedules. To replan hiring, reset B:E to 1, edit F:I, save and follow row 33.",
     )
     band(inp, 12, "01    /    Hiring policy and pay cycles")
     policies = [
@@ -298,6 +332,19 @@ def workbook(results, c, images, out):
         + "   |   "
         + SCOPE,
     )
+    note(
+        inp,
+        33,
+        "Ask your agent to refresh this workbook from the original run, or use hre refresh --run PLAN --workbook EDITED.xlsx --out NEW",
+    )
+    note(
+        inp,
+        34,
+        "Run "
+        + c["run_id"]
+        + "    |    Original driver growth basis "
+        + f"{c['driver_growth_basis']:.2%}",
+    )
     r = 37
     months = {}
     orgrows = {}
@@ -333,7 +380,7 @@ def workbook(results, c, images, out):
                 put(inp, r + 2, j, x[k], MONEY if 11 <= j <= 16 else NUM, ink="0000FF")
             r += 1
         r += 4
-        header(inp, r, ["Org", "Actual", *FACTORS, "Plan", "Constant FX"])
+        header(inp, r, ["Org", "Prior", *FACTORS, "Plan", "Constant FX"])
         for x in res["bridge"]:
             r += 1
             bridges[name, x["org"]] = r
@@ -554,7 +601,7 @@ def workbook(results, c, images, out):
         25,
         "Annual contribution by factor   /   Exact Shapley attribution at published inputs",
     )
-    header(sc, 26, ["Scenario", "Actual", *FACTORS, "Plan", "Check"])
+    header(sc, 26, ["Scenario", "Prior", *FACTORS, "Plan", "Check"])
     for i, name in enumerate(names, 27):
         put(sc, i, 1, name.title(), bold=True)
         d = bridges[name, results[name]["root"]]
@@ -896,8 +943,36 @@ def workbook(results, c, images, out):
         note(
             ex,
             j + 9,
-            "Source: engine output   /   Charts reflect published assumptions",
+            "Start on Inputs to test changes. Charts show the published run.",
             5,
+        )
+        note(
+            ex,
+            j + 10,
+            "Run " + c["run_id"] + "    |    Open report.html to check the numbers.",
+            5,
+        )
+        note(
+            ex,
+            j + 11,
+            "Baseline from payroll history"
+            if c.get("imported_history")
+            else "Prior payroll estimated from roster dates and pay rates.",
+            5,
+        )
+    for sheet in wb:
+        title = sheet["A2"].value
+        ref = "A11" if sheet is inp else "'Inputs'!A11"
+        formula(
+            sheet,
+            2,
+            1,
+            f'IF({ref}="{published}","{title}",{ref})',
+            title,
+            None,
+            bold=True,
+            size=12,
+            align="left",
         )
     wb.save(out / "workforce.xlsx")
     (out / "formula_values.json").write_text(json.dumps(expected, allow_nan=False))

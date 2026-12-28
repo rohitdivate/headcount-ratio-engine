@@ -5,8 +5,8 @@
 <title>Workforce plan | Cash compensation</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f8fafc;color:#051c2c;font:16px Arial,sans-serif;font-variant-numeric:tabular-nums}
-header{background:#051c2c;color:white;padding:40px 0 32px}main,.wrap{width:min(1080px,94%);margin:auto}
-h1{font-size:40px;letter-spacing:-1.2px;margin:12px 0}small,label{font-size:12px;font-weight:bold;letter-spacing:1.4px;text-transform:uppercase}
+header{background:#051c2c;color:white;padding:24px 0 26px}main,.wrap{width:min(1080px,94%);margin:auto}
+h1{font-size:36px;letter-spacing:-1.2px;margin:12px 0}small,label{font-size:12px;font-weight:bold;letter-spacing:1.4px;text-transform:uppercase}
 .controls,nav,.kpis{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .controls{margin:24px 0}label{max-width:100%;flex:1}label:last-child{flex:2;min-width:200px}
 button,select{cursor:pointer;font:600 15px Arial,sans-serif;background:white;color:#051c2c;border:1px solid #8f9595;padding:10px 14px;border-radius:3px}
@@ -16,16 +16,29 @@ article{background:#fff;border:1px solid #d7dde2;margin-bottom:30px;padding:15px
 .graph{width:100%;aspect-ratio:1000/540}.graph>div,.graph svg{width:100%!important;height:100%!important;display:block}
 nav{padding:12px 0;border-top:1px solid #ccc;color:#666;font-size:14px}
 footer{margin:8px 0 36px;color:#666}
+.guide{margin:15px 0 8px;line-height:1.5;font-size:15px;color:#354959}
+.review{background:#e6eef2;border-left:5px solid #051c2c;padding:15px 20px;line-height:1.55}
+.review b{display:block;font-size:18px}
+summary{cursor:pointer;padding:16px 0;font-weight:700}
+.evidence{display:grid;grid-template-columns:2fr 3fr;gap:30px;line-height:1.5;padding-bottom:16px;align-items:start}
+table{border-collapse:collapse;width:100%;background:white;font-size:15px}
+td,th{padding:9px 10px;text-align:left;border-bottom:1px solid #d7dde2;font-weight:400}
+td{text-align:right;white-space:nowrap}tr:first-child>*,tr:nth-last-child(-n+2)>*{background:#e6eef2;font-weight:bold}
+#basis{font-size:15px;overflow-wrap:anywhere}#basis p{margin:0 0 12px}
+#basis p:last-child{font-size:13px;color:#485e6b}
+.controls{margin:16px 0 20px}
+@media(max-width:700px){.evidence{grid-template-columns:1fr;gap:16px}.controls,.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}label:last-child{min-width:0}small,label{letter-spacing:.65px;font-size:11px}.kpis b{font-size:22px}select{padding:10px 5px;font-size:14px}header{padding:16px 0}.review{padding:12px}td,th{font-size:13px;padding:8px 5px}}
 @media(max-width:700px){article{padding:4px}.graph{min-width:760px}.rail{overflow:auto}h1{font-size:32px}}
 @page{size:A4 landscape;margin:9mm}
 @media print{*{print-color-adjust:exact;-webkit-print-color-adjust:exact}
-body,main{width:100%;max-width:278mm;background:white;margin:auto}header,.controls,nav,footer,.kpis,button{display:none}
+body,main{width:100%;max-width:278mm;background:white;margin:auto}header,.controls,nav,footer,.kpis,button,section,.guide{display:none}
 article{border:none;margin:0;padding:0;break-inside:avoid;break-after:page;height:185mm;display:grid;align-items:center}
 article:last-of-type{break-after:auto}.graph{min-width:0}.rail{overflow:visible}}
 </style>
 <header><div class="wrap"><nav style="border:0;padding:0;color:white"><small>Finance &nbsp; / &nbsp; {{ period }} &nbsp; / &nbsp; {{ source }}</small>
-<button onclick="window.print()">Print Board PDF</button></nav><h1>Workforce &amp; cash plan</h1>Cash comp only, excludes SBC &nbsp; / &nbsp; USD &nbsp; / &nbsp; Contractors shown separately</div></header>
+<button onclick="window.print()">Print Board PDF</button></nav><h1 id="headline"></h1>Cash comp only, excludes SBC &nbsp; / &nbsp; USD &nbsp; / &nbsp; Contractors shown separately</div></header>
 <main>
+<p class="guide">{{ data.guide|default("Start with the base case. Switch scenarios to compare company totals. The other controls change only the waterfall.") }}</p>
 <div class="controls">
 <label>Scenario<select id="scenario"></select></label>
 <label>Bridge view<select id="mode"><option value="groups">Total cost</option><option value="changes">Net change</option></select></label>
@@ -33,6 +46,11 @@ article:last-of-type{break-after:auto}.graph{min-width:0}.rail{overflow:visible}
 <label>Waterfall scope<select id="group"></select></label>
 </div>
 <div id="stats" class="kpis"></div>
+<section aria-label="Company review">
+<div class="review" aria-live="polite"><b id="driver"></b><span id="decision"></span></div>
+<details><summary id="verify">Check the numbers and assumptions</summary>
+<div class="evidence"><table aria-label="Company reconciliation in USD"><tbody id="proof"></tbody></table><div id="basis"></div></div>
+</details></section>
 {% for id,caption in [('waterfall','Selected scope'),('tornado','Company'),('heatmap','Company'),('compare','Company, all selected scenarios')] %}
 <article><div class="rail"><div class="graph" role="img" aria-label="{{id}}" id="{{id}}"></div></div>
 <nav>{{ caption }}<button onclick="savePNG('{{id}}')">Download High-Res PNG (3x)</button></nav></article>
@@ -74,7 +92,7 @@ function changeGroup(){
 }
 function changeLevel(){
  const s=data.pages[$('scenario').value];
- options($('group'),Object.keys(s.groups).filter(k=>k.split('/').length==+$('level').value+1).map(k=>[k,k.split('/').slice(-1)[0]]));
+ options($('group'),Object.keys(s.groups).filter(k=>k.split('/').length==+$('level').value+1).map(k=>[k,k.split('/').slice(1).join(' / ')||k]));
  changeGroup();
 }
 function update(){
@@ -84,7 +102,18 @@ function update(){
  changeLevel();
  if(s.groups[group]&&group.split("/").length===+level+1){$('group').value=group;changeGroup()}
  draw('tornado',s.tornado);draw('heatmap',s.heatmap);
- $('stats').replaceChildren(...Object.entries(s.stats).map(([k,v])=>{
+ $('headline').textContent=s.title||'Workforce & cash plan';
+ $('driver').textContent=s.driver||'';
+ $('decision').textContent=s.decision||'';
+ $('verify').textContent=s.proof?'Check the numbers and assumptions  /  '+s.proof.at(-1)[1]+' unexplained':'View assumptions';
+ $('proof').replaceChildren(...(s.proof||[]).map(([k,v])=>{
+   const row=document.createElement('tr'),a=document.createElement('th'),b=document.createElement('td');
+   a.scope='row';a.textContent=k;b.textContent=v;row.append(a,b);return row;
+ }));
+ $('basis').replaceChildren(...(s.info||[data.note]).map(x=>{
+   const p=document.createElement('p');p.textContent=x;return p;
+ }));
+ $('stats').replaceChildren(...(Array.isArray(s.stats)?s.stats:Object.entries(s.stats)).map(([k,v])=>{
    const div=document.createElement('div'),label=document.createElement('small'),b=document.createElement('b');
    label.textContent=k;b.textContent=v;div.append(label,b);return div;
  }));

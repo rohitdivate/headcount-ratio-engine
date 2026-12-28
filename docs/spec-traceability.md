@@ -43,3 +43,15 @@ Module paths are relative to `src/hre`. Test names refer to `tests/test_model.py
 | 37 | Text extents and overflow | export.exhibits.Chart.render | check_fixture, check_browser, check_print |
 | 38 | Contrast | theme.contrast | check_colors, test_pack |
 | 39 | Six end-to-end cases | synthetic.FIXTURES, export.verify | check_fixture, check_print, test_pack, test_portfolios, test_historical_replay |
+
+## Release and onboarding checks
+
+| Behavior | Implementation | Test |
+|---|---|---|
+| Stable hiring decisions and pay | engine.hiring_template, engine.Model | test_row_order_independent_including_hire_pay_and_queue |
+| Promotions affect Price | comp.cost, engine.portfolio.bridges | test_promotion_is_price_only |
+| Signed seats, recruiting queue and holds | engine.positions, engine.Model.run | test_dated_positions_respect_demand_and_capacity |
+| Guided starter and validation | intake, cli.plan | test_starter_template_validation |
+| Quick and full parity, workbook warnings and refresh | run.build, run.refresh, export.book | test_guided_estimate_and_refresh |
+| Historical payroll, monthly attribution and checks | engine.Model.apply_history, assurance.reconcile | test_monthly_contributions_and_imported_history |
+| Closed payroll detail and observed productivity | drift.closed_cost, drift.realization | test_splice_preserves_closed_cash_detail, test_close_report_and_observed_ai |

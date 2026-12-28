@@ -225,3 +225,121 @@ def test_benchmark_aliases(tmp_path):
     short = portfolio(inputs("data/synthetic/normal"), config(), "base")
     assert len(long["bridge"][1]["org"]) > 60
     assert long["benchmarks"] == short["benchmarks"]
+
+
+def test_row_order_independent_including_hire_pay_and_queue():
+    t = inputs(Path("data/synthetic/normal"))
+    c = config()
+    initial = portfolio(t, c, "base")
+    t["roster"].reverse()
+    assert portfolio(t, c, "base") == initial
+    t["roster"] = t["roster"][1::2] + t["roster"][::2]
+    assert portfolio(t, c, "base") == initial
+
+
+def test_promotion_is_price_only(tmp_path):
+    t, c = sample(tmp_path)
+    t["roster"].append(
+        dict(t["roster"][0], track="Manager", role="Supervisor", employee_id="M")
+    )
+    for p in t["roster"]:
+        p.update(base=120000, variable=0, country="US", currency="USD", level="L3")
+    c.update(comp={"US": [{"effective": "2024-01"}]}, promotions={"2027-04": ["0"]})
+    c["merit"]["rate"] = 0
+    result = portfolio(t, c, "base")
+    assert not result["events"]
+    assert any(x["employee_id"] == "0" and x["level"] == "L4" for x in result["ledger"])
+    for b in result["bridge"]:
+        assert b["Price"] == pytest.approx(9000)
+        assert b["Mix"] == pytest.approx(0, abs=1e-7)
+        assert b["net"] == pytest.approx(9000)
+
+
+@pytest.mark.parametrize("kind", ["open", "signed"])
+def test_dated_positions_respect_demand_and_capacity(tmp_path, kind):
+    t, c = sample(tmp_path)
+    t["roster"].append(
+        dict(t["roster"][0], track="Manager", role="Supervisor", employee_id="M")
+    )
+    t["roster"].append(
+        dict(
+            t["roster"][0],
+            employee_id="future",
+            headcount=4,
+            status=kind,
+            expected_start="2027-03",
+        )
+    )
+    c["recruiting_cap"] = 2
+    r = portfolio(t, c, "base")
+    assert not r["events"]
+    assert len(r["approval_register"]) == 4
+    assert {x["status"] for x in r["approval_register"]} == {"held for demand"}
+    assert all(x["fte"] == 10 for x in r["ratios"] if x["track"] == "IC")
+    for d in t["drivers"][-12:]:
+        d["value"] = 1400
+    plan = portfolio(t, c, "base")
+    assert [e["month"] for e in plan["events"]] == ["2027-03"] * 2 + ["2027-04"] * 2
+    assert {e["employee_id"] for e in plan["events"]} == {
+        f"future#{n}" for n in range(1, 5)
+    }
+    assert all(
+        e["plan_cash"] > 0 and not e["decision"] for e in plan["approval_register"]
+    )
+
+
+def test_splice_preserves_closed_cash_detail(tmp_path):
+    from hre.assurance import PARTS
+
+    t, c = sample(tmp_path)
+    m = Model(t, c, "base")
+    actual = [x for x in m.run()[0] if x["month"] == "2027-01"]
+    first = actual[0]
+    was = first["cash"]
+    first["local"] += 1000
+    for k in PARTS:
+        first.pop(k)
+    _, past, rev, rows = splice(m, actual, "2027-01")
+    x = past[0]
+    assert x["cash"] == pytest.approx(was + 1000)
+    assert sum(x[k] for k in PARTS) == pytest.approx(x["cash"])
+    assert x["component_source"].startswith("estimated")
+    assert rows[0]["rate_fx"] == pytest.approx(1000)
+    assert all(x["component_source"] == "forecast" for x in rev[len(past) :])
+    first["base_cash"] = first["cash"]
+    with pytest.raises(ValueError, match="all four"):
+        splice(m, actual, "2027-01")
+    first.update(base_cash=was + 1000, tax=0, benefits=0, variable_cash=0)
+    assert splice(m, actual, "2027-01")[1][0]["component_source"] == "reported"
+    first["tax"] = 10
+    with pytest.raises(ValueError, match="do not match"):
+        splice(m, actual, "2027-01")
+
+
+def test_monthly_contributions_and_imported_history(tmp_path):
+    from hre.assurance import reconcile
+    from hre.bridge import FACTORS
+
+    t, c = sample(tmp_path)
+    p = portfolio(t, c, "base")
+    t["history"] = [
+        dict(
+            month=x["month"], employee_id=x["employee_id"], local=x["local"], fx=x["fx"]
+        )
+        for x in Model(t, c, "base").actual
+        if x["month"] >= "2026-01"
+    ]
+    t["history"][0]["local"] += 1000
+    r = portfolio(t, c, "base")
+    assert r["bridge"][0]["opening"] == pytest.approx(p["bridge"][0]["opening"] + 1000)
+    for k in (*FACTORS, "net"):
+        assert sum(x[k] for x in r["bridge_monthly"]) == pytest.approx(
+            r["bridge"][0][k], abs=1e-6
+        )
+    reconcile(r)
+    r["ledger"][0]["tax"] += 1
+    with pytest.raises(ArithmeticError, match="Payroll check"):
+        reconcile(r)
+    t["history"].pop()
+    with pytest.raises(ValueError, match="missing roster"):
+        portfolio(t, c, "base")

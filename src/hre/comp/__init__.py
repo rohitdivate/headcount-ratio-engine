@@ -23,6 +23,8 @@ def cycle(rule, month, age):
 def cost(p, month, c, fx, attainment, plan):
     age = gap(month, p["start_date"])
     ramp = c["ramp"][min(age, len(c["ramp"]) - 1)]
+    # Grade mix reflects entry grade. Internal grade changes adjust the price of the same seat.
+    p.setdefault("bridge_level", p["level"])
     if plan:
         merit = cycle(c["merit"], month, age)
         promotion = 0

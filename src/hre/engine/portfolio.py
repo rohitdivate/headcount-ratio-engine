@@ -38,7 +38,7 @@ def prior(model):
     ]
 
 
-def bridges(model, old, raw, new):
+def bridges(model, old, raw, new, by_month=None):
     # Cache local prices and exposures once per job, market, grade and calendar month.
     cells = defaultdict(lambda: [0.0] * 9)
     orgs = defaultdict(set)
@@ -48,7 +48,7 @@ def bridges(model, old, raw, new):
                 path(p),
                 p["month"],
                 p["role"],
-                p["level"],
+                p.get("bridge_level", p["level"]),
                 p["country"],
                 p["currency"],
             )
@@ -73,6 +73,15 @@ def bridges(model, old, raw, new):
             w or v or model.fx.get((k[1], k[-1]), u),
         )
     totals = tuple(fsum(r[i] for r in cells.values()) for i in (0, 1))
+    if by_month is not None:
+        # Keep the annual Shapley denominators so contributions also add across time.
+        grouped = defaultdict(list)
+        for k in sorted(cells):
+            grouped[k[1]].append(cells[k])
+        for month, panel in sorted(grouped.items()):
+            by_month.append(
+                dict(month=month, scope=SCOPE, **decomposition(panel, totals))
+            )
     out = []
     for org, keys in sorted(orgs.items()):
         result = decomposition((cells[k] for k in sorted(keys)), totals)
@@ -115,10 +124,11 @@ def benchmarks(model, ledger, month):
 
 def portfolio(tables, c, scenario):
     model = Model(tables, c, scenario)
-    ledger, metrics, _, events = model.run()
+    ledger, metrics, snapshots, events = model.run()
     raw = model.run(False)[0]
     old = prior(model)
-    bridge = bridges(model, old, raw, ledger)
+    bridge_monthly = []
+    bridge = bridges(model, old, raw, ledger, bridge_monthly)
     amounts = [
         "fte",
         "capacity",
@@ -139,7 +149,16 @@ def portfolio(tables, c, scenario):
     )
     ratios = orgsum(
         metrics,
-        ["required", "starts", "pending", "queued", "delayed", "surplus", "attrition"],
+        [
+            "required",
+            "starts",
+            "pending",
+            "queued",
+            "delayed",
+            "held",
+            "surplus",
+            "attrition",
+        ],
     )
     for key in (
         hist.keys() | ratios.keys() | {k for k in expense if k[1] in model.months}
@@ -167,13 +186,47 @@ def portfolio(tables, c, scenario):
         )
     for p in ledger:
         p["scope"] = SCOPE
+    spend = defaultdict(float)
+    for p in ledger:
+        spend[p["employee_id"]] += p["cash"]
+    register = []
+    for event in events:
+        register.append(
+            dict(
+                **event,
+                status="modeled start",
+                plan_cash=spend[event["employee_id"]],
+                owner="",
+                decision="",
+                scope=SCOPE,
+            )
+        )
+    for req in snapshots[model.months[-1]]["queue"]:
+        register.append(
+            dict(
+                month="",
+                employee_id=req.get("person", {}).get("employee_id", ""),
+                request=req["request"],
+                due=req["due"],
+                reason=req["reason"],
+                bucket=req["key"],
+                delay=None,
+                status=req["status"],
+                plan_cash=0.0,
+                owner="",
+                decision="",
+                scope=SCOPE,
+            )
+        )
     root = bridge[0]["org"]
     return dict(
         bridge=bridge,
+        bridge_monthly=bridge_monthly,
         monthly=rows,
         ratios=metrics,
         ledger=ledger,
         events=events,
+        approval_register=register,
         benchmarks=benchmarks(model, ledger, model.months[-1]),
         note=model.note,
         root=root,

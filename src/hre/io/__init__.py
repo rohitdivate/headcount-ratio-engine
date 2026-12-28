@@ -81,9 +81,11 @@ ORG_COLS = "company division department role level country"
 EMP = ORG_COLS + " employee_id track currency start_date base variable employment_type"
 SCHEMA = {
     "drivers": "month driver value",
+    "history": "month employee_id local fx",
     "fx": "month currency rate",
     "contractors": "month company division department country currency spend",
     "overrides": "month role value",
+    "realization": "month role value",
     "actuals": "month employee_id company division department role level country currency local fx",
 }
 SAFE = set((EMP + " team status end_date expected_start headcount avg_comp").split())
@@ -127,7 +129,10 @@ def table(directory, name, required=True):
     if len(files) != 1:
         raise ValueError(f"{directory}/{name} row 1 column file: expected one table")
     path = files[0]
-    df = read(path)
+    return parse(read(path), path, name, required)
+
+
+def parse(df, path, name, required=True, first=2):
     bucket = name == "roster" and "headcount" in df
     fields = (
         (ORG_COLS + " headcount avg_comp" if bucket else EMP)
@@ -149,15 +154,25 @@ def table(directory, name, required=True):
         error(fields.split()[0], "empty table")
     rows = df.to_dict("records")
     seen = set()
-    for n, r in enumerate(rows, 2):
+    for n, r in enumerate(rows, first):
         for k in fields.split():
             if not str(r[k]).strip():
                 error(k, "required")
         for key in ("company", "division", "department", "team", "role"):
             if key in r and any(ch in str(r[key]) for ch in ("/", "|")):
                 error(key, "reserved hierarchy separator")
-        if name == "actuals":
+        if name in ("actuals", "history"):
             r["employee_id"] = str(r["employee_id"])
+            for component in ("base_cash", "variable_cash", "tax", "benefits"):
+                if r.get(component, "") == "":
+                    r.pop(component, None)
+                else:
+                    try:
+                        r[component] = float(r[component])
+                    except (ValueError, TypeError):
+                        error(component, "expected numeric monthly USD")
+                    if not math.isfinite(r[component]):
+                        error(component, "expected finite amount")
         for k in ("month", "start_date", "end_date", "expected_start"):
             if r.get(k):
                 try:
@@ -211,13 +226,24 @@ def table(directory, name, required=True):
             "fx": ["month", "currency"],
             "drivers": ["month", "driver", "scope"],
             "overrides": ["month", "role"],
+            "realization": ["month", "role"],
             "actuals": ["month", "employee_id"],
+            "history": ["month", "employee_id"],
         }.get(name)
         if keys:
             key = tuple(r.get(x, "") for x in keys)
             if key in seen:
                 error(keys[-1], "duplicate key")
             seen.add(key)
+    if bucket:
+        # Row numbers remain available for validation, but never become business IDs.
+        rows.sort(
+            key=lambda r: tuple(
+                str(r.get(k, "")) for k in sorted(SAFE - {"employee_id"})
+            )
+        )
+        for i, r in enumerate(rows, 1):
+            r["employee_id"] = f"group{i:06}"
     if name == "roster":
         if len({row["company"] for row in rows}) > 1:
             error("company", "one company per plan")
@@ -230,6 +256,9 @@ def inputs(folder):
         k: table(folder, k, k in ["roster", "drivers", "fx"])
         for k in ["roster", "drivers", "fx", "contractors", "overrides"]
     }
+    history = table(folder, "history", False)
+    if history:
+        tables["history"] = history
     fx = {(r["month"], r["currency"]) for r in tables["fx"]}
     for name in ("roster", "contractors"):
         for n, r in enumerate(tables[name], 2):

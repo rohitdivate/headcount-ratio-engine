@@ -60,6 +60,10 @@ def scrub(
 @app.command()
 def report(run: Path = typer.Option(...)):
     """Regenerate an offline board report from an existing run."""
+    if not (run / "exhibits.json").exists():
+        raise typer.BadParameter(
+            "Select a full run. For a quick estimate, repeat hre plan without --quick in a new folder."
+        )
     html(json.loads((run / "exhibits.json").read_text()), run)
 
 
@@ -71,7 +75,10 @@ def drift(
     out: Path = typer.Option(...),
 ):
     """Attribute a closed period variance and re-plan remaining months."""
-    reconcile(plan, actuals, closed_through, out)
+    try:
+        reconcile(plan, actuals, closed_through, out)
+    except (ValueError, OSError) as e:
+        raise typer.BadParameter(str(e)) from e
     typer.echo((out / "summary.md").read_text())
 
 
@@ -95,3 +102,54 @@ def generate(
         ),
         out,
     )
+
+
+@app.command()
+def refresh(
+    run: Path = typer.Option(..., help="Original folder containing run.json"),
+    out: Path = typer.Option(..., help="New, empty destination"),
+    workbook: Path = typer.Option(
+        None, help="Edited workbook. Defaults to workforce.xlsx in the run."
+    ),
+):
+    """Rebuild after changing Inputs columns F to I. Keep the prior run."""
+    from hre.run import refresh as rebuild
+
+    try:
+        rebuild(run, workbook, out)
+    except (OSError, ValueError) as e:
+        raise typer.BadParameter(str(e)) from e
+    typer.echo((out / "summary.md").read_text())
+
+
+@app.command()
+def template(out: Path = Path("starter.xlsx"), example: bool = False):
+    """Create a blank guided intake, or a labelled synthetic example."""
+    from hre.intake import template as create
+
+    try:
+        create(out, example)
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from e
+    typer.echo(f"Open {out} and follow Start here.")
+
+
+@app.command()
+def plan(
+    workbook: Path = typer.Option(...),
+    out: Path = typer.Option(...),
+    quick: bool = False,
+):
+    """Plan the base case from the starter workbook. --quick skips the board pack."""
+    from hre.intake import load
+    from hre.run import build
+
+    try:
+        if out.exists() and any(out.iterdir()):
+            raise ValueError(
+                "Choose an empty destination to preserve earlier estimates."
+            )
+        build(*load(workbook), out, "base", quick=quick)
+    except (OSError, ValueError) as e:
+        raise typer.BadParameter(str(e)) from e
+    typer.echo((out / "summary.md").read_text())

@@ -154,3 +154,139 @@ def test_synthetic_sources():
                 ".yaml",
             }:
                 assert chr(8212) not in source.read_text()
+
+
+def test_guided_estimate_and_refresh(tmp_path):
+    from hre.export.verify import convert
+    from hre.run import refresh
+
+    wb = tmp_path / "synthetic.xlsx"
+    quick = tmp_path / "estimate"
+    full = tmp_path / "full"
+    invoke("template", "--out", wb, "--example")
+    summary = invoke("plan", "--workbook", wb, "--out", quick, "--quick")
+    assert "First estimate" in summary and "Largest gap $0.00" in summary
+    assert "Check hiring dates" in summary
+    assert not (quick / "workforce.xlsx").exists()
+    invoke("plan", "--workbook", wb, "--out", full)
+    for relative in [
+        "checks.json",
+        "quality.md",
+        "base/bridge.csv",
+        "base/monthly.csv",
+        "base/approval_register.csv",
+        "base/bridge_monthly.csv",
+    ]:
+        assert (quick / relative).read_bytes() == (full / relative).read_bytes()
+    original = (full / "run.json").read_bytes()
+    book = load_workbook(full / "workforce.xlsx")
+    s = book["Inputs"]
+    folder = tmp_path / "edits"
+    folder.mkdir()
+    edited = folder / "workforce.xlsx"
+    assert "Refresh required" in s["A11"].value
+    s["F6"] = 0.65
+    book.save(edited)
+    readback = load_workbook(convert(folder, "xlsx"), data_only=True, read_only=True)
+    assert all(sh["A2"].value.startswith("Refresh required") for sh in readback)
+    readback.close()
+    revised = tmp_path / "revised"
+    invoke("refresh", "--run", full, "--workbook", edited, "--out", revised)
+    assert (full / "run.json").read_bytes() == original
+    before = json.loads(original)["config"]
+    after = json.loads((revised / "run.json").read_text())["config"]
+    assert after["run_id"] != before["run_id"]
+    assert after["driver_growth_basis"] == before["driver_growth_basis"] == 0.2
+    assert after["scenarios"]["base"]["growth"] == 0.65
+
+    def payroll(folder):
+        return pd.read_csv(folder / "base/bridge.csv").closing.iloc[0]
+
+    assert payroll(revised) > payroll(full)
+    with pytest.raises(ValueError, match="does not match"):
+        refresh(revised, edited, tmp_path / "mismatch")
+    with pytest.raises(ValueError, match="empty output"):
+        refresh(full, edited, full)
+    for key, val, pattern in [
+        ("H6", 1, "invalid ai"),
+        ("H6", "=0.3", "invalid ai"),
+        ("B6", 1.2, "sensitivity indices"),
+    ]:
+        # Each save consumes the embedded image streams. Reopen the source copy.
+        book = load_workbook(full / "workforce.xlsx")
+        book["Inputs"][key] = val
+        book.save(edited)
+        with pytest.raises(ValueError, match=pattern):
+            refresh(full, edited, tmp_path / "bad")
+
+
+def test_starter_template_validation(tmp_path):
+    from hre.intake import load, template
+
+    path = tmp_path / "private.xlsx"
+    template(path)
+    with pytest.raises(ValueError, match="B6"):
+        load(path)
+    w = load_workbook(path)
+    guide = w["Start here"]
+    guide["B6"] = 1000000
+    guide["B7"] = 0.1
+    w.save(path)
+    with pytest.raises(ValueError, match="Teams!A6"):
+        load(path)
+    t = w["Teams"]
+    for j, v in enumerate(
+        ["Customer", "Support", "Support rep", "IC", "L2", "UK", 4, 54000, 0], 1
+    ):
+        t.cell(7, j).value = v
+    w.save(path)
+    with pytest.raises(ValueError, match="B14"):
+        load(path)
+    guide["B14"] = 1.23
+    w.save(path)
+    tables, c = load(path)
+    assert len(tables["roster"]) == 1 and tables["roster"][0]["currency"] == "GBP"
+    assert not c["synthetic"] and not c["promotions"]
+    t["G7"] = 2.5
+    w.save(path)
+    with pytest.raises(ValueError, match="Teams row 7 column headcount"):
+        load(path)
+
+
+def test_close_report_and_observed_ai(tmp_path):
+    from hre.drift import drift
+    from hre.engine import Model
+    from hre.intake import load, template
+    from hre.run import build
+
+    path = tmp_path / "synthetic.xlsx"
+    template(path, True)
+    t, c = load(path)
+    run = tmp_path / "run"
+    build(t, c, run, "base")
+    actual = tmp_path / "close"
+    actual.mkdir()
+    model = Model(t, c, "base")
+    frame = pd.DataFrame([p for p in model.run()[0] if p["month"] <= "2027-03"])
+    frame = frame.drop(columns=["base_cash", "variable_cash", "tax", "benefits"])
+    frame.loc[0, "local"] += 1000 / frame.loc[0, "fte"]
+    frame.to_csv(actual / "actuals.csv", index=False)
+    obs = actual / "realization.csv"
+    obs.write_text("month,role,value\n2027-03,Account executive,0.07\n")
+    out = tmp_path / "out"
+    drift(run, actual, "2027-03", out)
+    result = json.loads((out / "exhibits.json").read_text())["pages"]["base"]
+    assert "+$1,000.00" in result["title"] and result["proof"][-1][-1] == "$0.00"
+    assert "estimated" in result["info"][0]
+    costs = pd.read_csv(out / "base/reforecast_ledger.csv")
+    assert (
+        costs.cash
+        - costs[
+            ["base_cash", "variable_cash", "tax", "benefits", "unallocated_cash"]
+        ].sum(axis=1)
+    ).abs().max() < 0.005
+    ai = pd.read_csv(out / "base/ai_realization.csv")
+    assert ai.percentage_point_gap[0] == pytest.approx(7)
+    obs.write_text("month,role,value\n2027-04,Account executive,0.07\n")
+    with pytest.raises(ValueError, match="closed plan month"):
+        drift(run, actual, "2027-03", tmp_path / "unclosed")

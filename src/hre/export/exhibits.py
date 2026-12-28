@@ -11,6 +11,7 @@ from matplotlib.patches import Rectangle
 
 from hre import SCOPE
 from hre.bridge import FACTORS, rounded
+from hre.display import money
 from hre.theme import CORAL, LINE, MUTED, NAVY, SLATE, TEAL, WHITE, H, W, contrast
 
 FONT = (
@@ -19,16 +20,6 @@ FONT = (
     in findfont(FontProperties(family=["Liberation Sans", "DejaVu Sans"]))
     else "DejaVu Sans"
 )
-
-
-def money(x, signed=False, precision=1):
-    unit, suffix = (
-        (1e6, "M") if abs(x) >= 1e6 else (1000, "k") if abs(x) >= 1000 else (1, "")
-    )
-    if abs(x) < 0.005:
-        return "$0"
-    text = f"${abs(x) / unit:,.{precision}f}{suffix}"
-    return "(" + text + ")" if x < 0 else ("+" if signed else "") + text
 
 
 def overlap(a, b):
@@ -226,9 +217,7 @@ def waterfall(b, name, note, source, display, relative=False):
             f"{org}   /   {name}   /   Reported FX   /   Net {label(sum(nums), True)}"
         )
     if relative:
-        c.shapes[2]["label"] = (
-            f"{org}   /   Cumulative change from actuals   /   {name}   /   USD"
-        )
+        c.shapes[2]["label"] = f"{org}   /   Change from prior   /   {name}   /   USD"
     vals = [0 if relative else b["opening"]]
     for k in FACTORS:
         vals.append(vals[-1] + b[k])
@@ -236,7 +225,7 @@ def waterfall(b, name, note, source, display, relative=False):
     hi = max(0, max(vals))
     y = lambda v: 395 - 209 * (v - lo) / (hi - lo or 1)
     c.line(32, y(0), 968, y(0), MUTED if relative else LINE)
-    for i, k in enumerate(("Actual", *FACTORS, "Plan")):
+    for i, k in enumerate(("Prior", *FACTORS, "Plan")):
         x = 105 + i * 131
         a, z = (
             (0, vals[0])
@@ -346,16 +335,21 @@ def comparison(plans, note, source, drift=False):
     c = Chart(
         "04    /    Scenario comparison",
         f"Annual cash plans range from {money(min(b['closing'] for b in plans.values()))} to {money(max(b['closing'] for b in plans.values()))}",
-        "USD   /   Common scale   /   Solid actuals, outlined plan"
+        "USD   /   Common scale   /   Solid prior, outlined plan"
         + (", hatched re-forecast" if drift else ""),
         note,
         source,
     )
+    if len(plans) == 1:
+        name, b = next(iter(plans.items()))
+        c.shapes[1]["label"] = (
+            f"{name.title()} annual payroll plan is {money(b['closing'])}"
+        )
     step = 918 / len(plans)
     c.line(41, 380, 959, 380, LINE)
     for i, (name, b) in enumerate(plans.items()):
         mid = 41 + step * (i + 0.5)
-        cols = [("Actual", b["opening"]), ("Plan", b["closing"])]
+        cols = [("Actual" if drift else "Prior", b["opening"]), ("Plan", b["closing"])]
         if drift:
             cols.append(("Revised", b["forecast"]))
         spacing = min(138, step / len(cols))

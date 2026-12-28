@@ -76,6 +76,21 @@ def check_browser(folder):
             lambda req: errors.append(req.url) if req.url.startswith("http") else None,
         )
         page.set_content((folder / "report.html").read_text())
+        # Check the finance disclosure at phone width for every published case.
+        page.locator("summary").click()
+        for width in (320, 390, 1440):
+            page.set_viewport_size({"width": width, "height": 950})
+            for case in page.locator("#scenario option").all_text_contents():
+                name = case.lower()
+                page.select_option("#scenario", name)
+                assert page.locator("#proof tr").count() == 8
+                assert "$0.00" in page.locator("#verify").inner_text()
+                assert name + "/bridge.csv" in page.locator("#basis").inner_text()
+                assert page.evaluate(
+                    "document.documentElement.scrollWidth===innerWidth"
+                )
+        page.locator("summary").click()
+        page.evaluate("window.scrollTo(0,0)")
         checks = []
         for media in ("screen", "print"):
             page.emulate_media(media=media)

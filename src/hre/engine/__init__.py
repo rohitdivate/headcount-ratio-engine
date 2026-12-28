@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from copy import deepcopy
+from math import fsum
 
 from hre import ORG
 from hre.comp import cost
@@ -26,7 +27,40 @@ def group(rows, func=key):
 
 
 def total(rows):
-    return sum(p["fte"] for p in rows)
+    return fsum(p["fte"] for p in rows)
+
+
+def profile(p):
+    return p["country"], p["currency"], p["level"]
+
+
+def hiring_template(rows):
+    # Preserve a real market and grade. A stable tie break is independent of row order.
+    cohorts = group(rows, profile)
+    selected = min(cohorts, key=lambda k: (-total(cohorts[k]), k))
+    peers = cohorts[selected]
+    return dict(
+        peers[0],
+        **{
+            f: fsum(x[f] * x["fte"] for x in peers) / total(peers)
+            for f in ("base", "variable")
+        },
+    )
+
+
+def positions(roster):
+    """Expand only future cohorts. Active buckets retain fractional survivors."""
+    used = {p["employee_id"] for p in roster}
+    for p in roster:
+        seats = int(p["fte"])
+        for i in range(seats):
+            candidate = p["employee_id"]
+            if seats > 1:
+                candidate += f"#{i + 1}"
+                while candidate in used:
+                    candidate += "#"
+                used.add(candidate)
+            yield dict(p, employee_id=candidate, headcount=1, fte=1.0)
 
 
 def baseline(months):
@@ -66,11 +100,14 @@ class Model:
                         )
                 continue
             self.roster.append(dict(r, fte=float(r.get("headcount", 1))))
+        self.roster.sort(key=lambda p: (key(p), profile(p), p["employee_id"]))
         self.actual = []
         for m in self.history:
             for p in self.roster:
                 if self.active(p, m) and p["status"] not in ("open", "signed"):
                     self.actual.append(self.pay(p, m, False))
+        if tables.get("history"):
+            self.apply_history(tables["history"])
         self.opening = [
             p
             for p in self.roster
@@ -83,20 +120,8 @@ class Model:
         self.counts = {}
         previous = group([p for p in self.actual if p["month"] in self.window])
         for k, rows in self.groups.items():
-            p = rows[0]
+            p = self.templates[k] = hiring_template(rows)
             self.counts[k] = total(rows)
-            peers = [
-                a
-                for a in rows
-                if all(a[z] == p[z] for z in ("country", "currency", "level"))
-            ]
-            self.templates[k] = dict(
-                p,
-                **{
-                    f: sum(a[f] * a["fte"] for a in peers) / total(peers)
-                    for f in ("base", "variable")
-                },
-            )
             if self.kind(p) == "ratio":
                 self.ratios[k] = sum(self.value(p, m) for m in self.window) / total(
                     previous[k]
@@ -123,6 +148,39 @@ class Model:
                 roles.append(template)
         self.n0 = total(self.opening)
         self.demand_cache = {}
+
+    def apply_history(self, rows):
+        """Replace opening cash with paid costs for an exact roster-month panel."""
+        months = self.history[-12:]
+        panel = {
+            (p["month"], p["employee_id"]): p
+            for p in self.actual
+            if p["month"] in months
+        }
+        seen = set()
+        for n, row in enumerate(rows, 2):
+            key = row["month"], row["employee_id"]
+            if key[0] in self.history[:-12]:
+                continue
+            if key not in panel or key in seen:
+                raise ValueError(
+                    f"history row {n} column employee_id: expected a unique active roster match for {key[0]}"
+                )
+            seen.add(key)
+            p = panel[key]
+            if abs(row["fx"] - p["fx"]) > 1e-10:
+                raise ValueError(
+                    f"history row {n} column fx: must agree with monthly FX table"
+                )
+            if row.get("fte", p["fte"]) != p["fte"]:
+                raise ValueError(
+                    f"history row {n} column fte: must agree with roster exposure"
+                )
+            p.update(local=row["local"], cash=row["local"] * row["fx"] * p["fte"])
+        if missing := sorted(panel.keys() - seen):
+            raise ValueError(
+                f"history row 2 column employee_id: {len(missing)} missing roster months, first in {missing[0][0]}"
+            )
 
     @staticmethod
     def active(p, m):
@@ -152,7 +210,13 @@ class Model:
                 if m >= self.start and name != "attainment":
                     value *= (
                         (1 + self.s["growth"])
-                        / (1 + self.c["scenarios"]["base"]["growth"])
+                        / (
+                            1
+                            + self.c.get(
+                                "driver_growth_basis",
+                                self.c["scenarios"]["base"]["growth"],
+                            )
+                        )
                     ) ** ((gap(m, self.start) + 1) / 12)
                 return value
         if name == "attainment":
@@ -200,6 +264,7 @@ class Model:
                 ]
                 base = sum(self.counts[k] for k in keys)
                 if not base:
+                    need.update(dict.fromkeys(keys, 0.0))
                     continue
                 mgr = sum(
                     self.counts[k]
@@ -238,27 +303,40 @@ class Model:
 
     def initial(self):
         queue = []
-        for p in self.roster:
-            if p["status"] in ("open", "signed") or p["start_date"] >= self.start:
-                due = max(
-                    shift(self.start, self.s["lead"]),
-                    p.get("expected_start") or p["start_date"],
+        future = [
+            p
+            for p in self.roster
+            if p["status"] in ("open", "signed") or p["start_date"] >= self.start
+        ]
+        for p in positions(future):
+            due = max(
+                shift(self.start, self.s["lead"]),
+                p.get("expected_start") or p["start_date"],
+            )
+            queue.append(
+                dict(
+                    key=key(p),
+                    due=due,
+                    request=self.start,
+                    person=p,
+                    reason=p["status"],
                 )
-                queue.append(
-                    dict(
-                        key=key(p),
-                        due=due,
-                        request=self.start,
-                        person=p,
-                        reason=p["status"],
-                    )
-                )
+            )
+        queue.sort(
+            key=lambda q: (
+                q["due"],
+                q["reason"] == "open",
+                q["key"],
+                q["person"]["employee_id"],
+            )
+        )
         return dict(
             people=deepcopy(self.opening),
             queue=queue,
             losses=[],
             seq=0,
-            reserved=[p["employee_id"] for p in self.roster],
+            reserved=[p["employee_id"] for p in self.roster]
+            + [q["person"]["employee_id"] for q in queue],
         )
 
     def run(self, enabled=True, state=None, after=None):
@@ -298,20 +376,26 @@ class Model:
             pending = group(queue, lambda x: x["key"])
             for team, roles in self.teams.items():
                 manager = [key(p) for p in roles if p["track"] == "Manager"]
-                count = sum(
-                    total(by_role[key(p)]) + len(pending[key(p)])
-                    for p in roles
-                    if p["track"] == "IC"
-                )
+                # Count only openings that can fill a real IC gap by the look-ahead month.
+                count = 0
+                for role in roles:
+                    if role["track"] != "IC":
+                        continue
+                    bucket = key(role)
+                    staff = total(by_role[bucket])
+                    ready = sum(x["due"] <= future for x in pending[bucket])
+                    count += staff + min(
+                        ready, hires(ahead[bucket], staff + locked[bucket])
+                    )
                 for k in manager:
                     minimum = managers(count, 0, self.bounds(team))[0] / len(manager)
                     ahead[k] = max(ahead[k], minimum)
                     if total(by_role[k]) < minimum:
                         need = need.copy()
                         need[k] = max(need[k], minimum)
-            for k, p in self.templates.items():
+            for k in sorted(self.templates):
                 active = total(by_role[k])
-                planned = sum(x["due"] <= future for x in pending[k])
+                planned = len(pending[k])
                 n = hires(ahead[k], active + locked[k] + planned)
                 if active > need[k] + 1e-8 or shift(m, lead) > self.months[-1]:
                     n = 0
@@ -330,6 +414,7 @@ class Model:
             delayed = defaultdict(int)
             used = defaultdict(int)
             remaining = []
+            held = defaultdict(int)
             for req in queue:
                 k = req["key"]
                 template = self.templates[k]
@@ -343,15 +428,18 @@ class Model:
                 )
                 limit = cap.get(team) if isinstance(cap, dict) else cap
                 if req["due"] > m:
+                    req["status"] = "scheduled"
                     remaining.append(req)
                     continue
-                if (
-                    "person" not in req
-                    and total(by_role[k]) + started[k] >= need[k] - 1e-8
-                    and template["track"] != "Manager"
-                ):
+                if total(by_role[k]) + started[k] >= need[k] - 1e-8:
+                    # An identified seat stays visible for review if demand recedes.
+                    if "person" in req:
+                        req["status"] = "held for demand"
+                        held[k] += 1
+                        remaining.append(req)
                     continue
                 if limit is not None and used[team] >= limit:
+                    req["status"] = "recruiting queue"
                     remaining.append(req)
                     continue
                 used[team] += 1
@@ -411,7 +499,8 @@ class Model:
                             attrition=losses[k],
                             starts=started[k],
                             pending=len(queued[k]),
-                            queued=sum(x["due"] <= m for x in queued[k]),
+                            queued=sum(x["due"] <= m for x in queued[k]) - held[k],
+                            held=held[k],
                             delayed=delayed[k],
                             surplus=max(0, active - target),
                             absorb_months=absorb(active, target, self.rate(p)),

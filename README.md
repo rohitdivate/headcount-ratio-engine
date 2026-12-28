@@ -1,26 +1,49 @@
 # Headcount Ratio Engine
 
-Plan hiring from demand, estimate the value of productivity and explain the year-over-year cash change down to a team. The engine runs locally on Python 3.11 or later. All included data, operating assumptions and benchmarks are synthetic.
+**What would next year's workforce cost, and which hires need review?** Start with a 250-person synthetic company. The base plan increases payroll by $7.5M to $42.7M. Check April before approving starts. After allowing for onboarding, capacity covers just 86.1% of required staffing.
 
-**Cash comp only, excludes SBC.** Payroll includes base, variable, employer charges and benefits. The separate workforce total adds contractor spend. AI tooling costs are outside the model.
+[Open the four-page board PDF](examples/board.pdf)  |  [Download the offline dashboard](examples/report.html)  |  [Explore Excel](examples/workforce.xlsx)  |  [Get the blank starter](examples/starter.xlsx)
+
+**Cash comp only, excludes SBC.** Payroll includes base, variable pay, employer taxes and benefits. Contractor spend is separate. All included company data, employer rates and benchmarks are synthetic.
+
+[![Synthetic base case showing the payroll change, hiring risk and five cost drivers](examples/dashboard.png)](examples/report.html)
+
+## Your first minute
+
+1. **See the decision.** Open the PDF immediately or download the dashboard and open it in a browser. Both work offline. No installation, sign-in or roster is needed to review the example.
+2. **Challenge the number.** Expand **Check the numbers and assumptions**. Trace the $7.5M change to the [company bridge](examples/base/bridge.csv) and compare the [monthly contributions](examples/base/bridge_monthly.csv). The unexplained difference rounds to $0.00. The opening payroll is reconstructed. Check it against payroll records before relying on a private plan.
+3. **Stress the plan.** Switch scenarios and check the staffing bottleneck. The waterfall selectors narrow that chart only. The AI bar includes regular productivity. Treat it as a forecast assumption until there is evidence for the improvement.
+
+[Verify the payroll and release checks](docs/verification.md)  |  [Review proposed starts](examples/base/approval_register.csv)  |  [Read the finance guide](docs/start-here.md)
+
+## Try your own estimate
+
+Save the [blank starter](examples/starter.xlsx) in a private folder. See the [filled example](examples/synthetic-starter.xlsx) for the format. The starter uses a separate, smaller synthetic company. Fill in **Start here** and **Teams**, with one row per group of similar employees. Use annual rates per person. Leave out names, emails and IDs.
+
+With the project available to a local assistant, use this request.
+
+> Follow SKILL.md. Run a quick estimate from my starter workbook. Tell me the payroll change, where hiring falls short and which assumptions I should check. Show the reconciliation. Keep the files private.
+
+For an initial estimate, the model assumes flat prior annual recurring revenue (ARR), stable prior staffing and constant exchange rates. For approval, reconcile against payroll, validate the local rates, and use [detailed inputs](#inputs-and-configuration) for changing staffing, demand and FX.
 
 ## 60-second quickstart
 
-From a clone of the repository, run
+The engine runs locally on Python 3.11 or later. From a clone, install once and try either the small guided example or the full demo.
 
-```sh
+~~~sh
 uv sync --locked
+uv run hre plan --workbook examples/synthetic-starter.xlsx --out ../estimate --quick
 uv run hre demo
-```
+~~~
 
 For pip, use an activated virtual environment and run
 
-```sh
+~~~sh
 python -m pip install -e .
 hre demo
-```
+~~~
 
-After installation the demo works offline. It creates `hre_demo_output/` with a 250-person synthetic SaaS roster, 40 roles, the US, UK and India, two historical years and a monthly one-year plan. Choose another destination with `--out DIR`. For a uv checkout, prefix the remaining commands with `uv run`.
+After installation, all planning commands work offline. The full demo creates `hre_demo_output/` with 250 people, 40 roles, the US, UK and India, two historical years and three one-year scenarios. Use `--out DIR` for another destination. In a uv checkout, prefix the remaining commands with `uv run`.
 
 | Open | Decision it supports |
 |---|---|
@@ -30,6 +53,23 @@ After installation the demo works offline. It creates `hre_demo_output/` with a 
 | `base/monthly.csv`, `base/ratios.csv` | Compare paid FTE with productive capacity. Check hiring queues, start delays, excess staffing and absorption time. |
 | `base/bridge.csv`, `base/benchmarks.csv` | Trace FX and productivity, then examine stage comparisons before approving requests. |
 | `base/events.csv`, `base/ledger.csv` | Audit request dates, starts and employee-month payroll. Also available for conservative and aggressive. |
+| `checks.json`, `quality.md` | Check the run ID, residuals, monthly reconciliation, benchmark flags and hiring constraints. |
+| `base/bridge_monthly.csv`, `base/approval_register.csv` | Trace annual drivers to months and assign an owner to each hiring decision in a private copy. |
+
+### Review or revise in Excel
+
+[![Synthetic Excel executive summary with waterfall, driver ranking and sensitivity table](examples/workbook.png)](examples/workforce.xlsx)
+
+In **Inputs**, B through E are live sensitivity indices for the schedules. F through I are policy inputs for an engine refresh. Reset the indices to 1, edit the policy cells and save a copy. The sheet titles warn when the plan needs a refresh. Rebuild to recalculate staffing, attribution, embedded images and the offline report. Keep the original run folder and choose a new destination.
+
+~~~sh
+hre template --out ../private/starter.xlsx
+hre plan --workbook ../private/starter.xlsx --out ../private/estimate --quick
+hre plan --workbook ../private/starter.xlsx --out ../private/full
+hre refresh --run ../private/full --workbook ../private/edited.xlsx --out ../private/revised
+~~~
+
+Fill the starter before running the plan. Edit the full output workbook for the refresh. The quick mode outputs numerical schedules, checks and a summary only. For the included 250-person workbook, use `--run examples` with your edited copy.
 
 ### Read the numbers like a CFO
 
@@ -41,7 +81,7 @@ After installation the demo works offline. It creates `hre_demo_output/` with a 
 
 ## Finance operators
 
-Give your assistant the [local skill](SKILL.md) and the paths to private working files. It runs the CLI and explains the generated numbers. Claude Code can use `/hre-demo`, `/hre-scrub`, `/hre-plan`, `/hre-drift` and `/hre-report` from this clone. For Codex, install the skill or use [.codex/prompts](.codex/prompts). In Cowork, add the local folder and ask it to follow SKILL.md. For example, "Show me why actual cost drifted from plan through June." See [operator examples](prompts/finance.md).
+Give your assistant the [local skill](SKILL.md) and the paths to private working files. It runs the CLI and explains the generated numbers. Claude Code can use `/hre-start`, `/hre-refresh`, `/hre-demo`, `/hre-scrub`, `/hre-plan`, `/hre-drift` and `/hre-report` from this clone. For Codex, install the skill or use [.codex/prompts](.codex/prompts). In Cowork, add the local folder and ask it to follow SKILL.md. For example, "Show me why actual cost drifted from plan through June." See [operator examples](prompts/finance.md).
 
 ## Inputs and configuration
 
@@ -53,6 +93,7 @@ Use one file per stem in a directory. CSV, the first worksheet of XLSX, and JSON
 | roster, bucket | Org fields plus role, level, country, headcount and avg_comp (annual base). Supply track, currency, variable, start_date and end_date when relevant. Split dissimilar employees before averaging. |
 | drivers | month, driver, value, optional scope (full org path or group name). Provide historical and forecast months. Supply attainment as a named driver for sales. |
 | fx | month, currency, rate in reporting USD per local unit for every required month, including USD at 1. |
+| history, optional | month, employee_id, local and fx. Supply loaded monthly cost per FTE for each active roster ID over the last twelve historical driver months. FX must match the monthly table. |
 | contractors, optional | month, org fields, country, currency, spend in local units. Use only one source per contractor. |
 | overrides, optional | month, role, value for monthly AI workload reduction. This wins over the curve and YAML override. |
 
@@ -77,6 +118,10 @@ hre drift --plan hre_demo_output --actuals ../private/close --closed-through 202
 ```
 
 The actuals folder contains `actuals.csv`, `.json` or `.xlsx`. Use the ledger structure with one row per employee and closed month. Required fields are month, employee_id, org fields, role, level, country, currency, local (loaded monthly cash per FTE) and fx. Include fte, track, start_date, annual base, annual variable and ytd wages to preserve exact payroll state. Optional drivers and fx files update future assumptions. Read the per-case `drift.csv`, `reforecast.csv` and `reforecast_ledger.csv` alongside the updated report.
+
+Closed cash always uses local cost times FX times FTE. Include all four monthly USD fields `base_cash`, `variable_cash`, `tax` and `benefits` for observed detail. With totals only, the ledger identifies amounts allocated by planned proportions and unmatched amounts under `unallocated_cash`. Check `component_source`. Update annual base, variable and year-to-date wages to carry a recurring pay change forward.
+
+An optional `realization.csv` in the close folder takes month, role and value. Use one observed AI workload reduction fraction per ratio-driven role and closed month. Read the observed and planned fractions and the percentage-point difference in `ai_realization.csv`. No financial savings are inferred from these measurements.
 
 ## Attribution and verification
 

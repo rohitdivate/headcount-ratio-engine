@@ -1,0 +1,44 @@
+{
+  "run_id": "DB0F8CF89A3A",
+  "cases": {
+    "conservative": {
+      "scope": "Cash comp only, excludes SBC",
+      "max_gap_usd": {
+        "org_bridges": 4.656612873077393e-10,
+        "factors_to_months": 9.313225746154785e-10,
+        "annual_to_months": 0.0,
+        "months_to_ledger": 7.916241884231567e-09,
+        "ledger_to_components": 7.275957614183426e-12
+      },
+      "org_bridges": 22,
+      "months": 12,
+      "ledger_rows": 3435
+    },
+    "base": {
+      "scope": "Cash comp only, excludes SBC",
+      "max_gap_usd": {
+        "org_bridges": 1.862645149230957e-09,
+        "factors_to_months": 1.862645149230957e-09,
+        "annual_to_months": 0.0,
+        "months_to_ledger": 9.313225746154785e-09,
+        "ledger_to_components": 7.275957614183426e-12
+      },
+      "org_bridges": 22,
+      "months": 12,
+      "ledger_rows": 3560
+    },
+    "aggressive": {
+      "scope": "Cash comp only, excludes SBC",
+      "max_gap_usd": {
+        "org_bridges": 9.313225746154785e-10,
+        "factors_to_months": 1.979060471057892e-09,
+        "annual_to_months": 0.0,
+        "months_to_ledger": 6.05359673500061e-09,
+        "ledger_to_components": 7.275957614183426e-12
+      },
+      "org_bridges": 22,
+      "months": 12,
+      "ledger_rows": 3728
+    }
+  }
+}

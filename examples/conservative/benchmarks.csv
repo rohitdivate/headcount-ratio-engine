@@ -1,0 +1,5 @@
+metric,value,reference,flag
+ga_per_100,9.333456044551967,8.0,In range
+engineering_share,0.3197768467684363,0.32,In range
+manager_span,5.676543750548234,7.0,In range
+revenue_per_employee,179294.3960247614,180000.0,In range

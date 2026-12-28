@@ -1,0 +1,30 @@
+[project]
+name = "headcount-ratio-engine"
+version = "1.0.0"
+description = "Ratio-driven workforce planning and exact cash cost attribution"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = [
+  "pandas>=2.2,<3", "openpyxl>=3.1.5", "matplotlib>=3.9,<3.11",
+  "typer>=0.16,<0.22", "pyyaml>=6", "jinja2>=3.1"
+]
+[project.scripts]
+hre = "hre.cli:app"
+
+[dependency-groups]
+dev = ["pytest>=8", "hypothesis>=6.115", "playwright>=1.51", "pymupdf>=1.25,<1.27","ruff>=0.10"]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hre"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"templates" = "hre/templates"
+"configs" = "hre/configs"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

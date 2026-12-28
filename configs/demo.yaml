@@ -1,0 +1,28 @@
+synthetic: true
+start: '2027-01'
+months: 12
+stage: Growth
+default_driver: ARR
+ramp: [0, 0.25, 0.5, 0.75, 1]
+backfill: {standard: 3, senior: 6}
+span: {min: 4, max: 8}
+spans: {}
+leverage:
+  G&A: {step: 12}
+  Engineering: {share: 0.32}
+roles:
+  Account executive: {driver: ARR, shift: 1, sales: true}
+  Account manager: {driver: customers, sales: true}
+  Support associate: {driver: tickets, shift: -1, ai_mode: cap, cap: 3200}
+  Service analyst: {driver: tickets, productivity: 0.02}
+  Success partner: {driver: customers}
+  Recruiter: {driver: customers}
+  Solutions engineer: {sales: true}
+attrition_rates: {}
+ai: {start: '2027-02', midpoint: '2027-06', steepness: 0.85}
+overrides: {}
+recruiting_cap: 16
+merit: {months: [4], rate: 0.04, prorate: true, eligibility: 1}
+promotion: {months: [4, 10], rate: 0.10, prorate: true, eligibility: 6}
+promotions: {'2027-04': [S0010, S0027, S0041], '2027-10': [S0008, S0052]}
+display: {unit: 1000000, decimals: 1}

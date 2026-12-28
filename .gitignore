@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.egg-info/
+.hypothesis/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+artifacts/
+hre_demo_output/
+gate_report.*
+*.local
+.env

@@ -1,0 +1,12 @@
+# Synthetic planning assumptions in local currency. Review before use.
+US:
+  - {effective: '2024-01', social: 0.062, cap: 168600, medicare: 0.0145, benefits: 0.14}
+  - {effective: '2026-01', social: 0.062, cap: 184500, medicare: 0.0145, benefits: 0.14}
+  - {effective: '2027-01', social: 0.062, cap: 190000, medicare: 0.0145, benefits: 0.145}
+UK:
+  - {effective: '2024-01', ni: 0.138, threshold: 9100, benefits: 0.09}
+  - {effective: '2025-04', ni: 0.15, threshold: 5000, benefits: 0.09}
+IN:
+  - {effective: '2024-01', provident: 0.12, monthly_cap: 15000, esi: 0.0325, esi_limit: 21000, benefits: 0.08}
+DE:
+  - {effective: '2024-01', social: 0.20, cap: 96000, benefits: 0.10}

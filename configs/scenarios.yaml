@@ -1,0 +1,3 @@
+conservative: {growth: 0.09, productivity: 0.015, ai: 0.05, attrition: 0.09, lead: 3}
+base: {growth: 0.24, productivity: 0.03, ai: 0.12, attrition: 0.12, lead: 2}
+aggressive: {growth: 0.44, productivity: 0.05, ai: 0.20, attrition: 0.16, lead: 1}
